@@ -1,0 +1,21 @@
+# Stage 1 — Core AI Brain, Config & Memory
+openai>=1.60.0
+google-genai>=1.0.0
+python-dotenv>=1.0.0
+
+# Stage 2 — Windows System Integration
+psutil>=6.0.0
+numpy>=2.0.0
+
+# Stage 3 — Voice Engine & Optional Offline Wake Word
+SpeechRecognition>=3.10.0
+sounddevice>=0.5.0
+pyttsx3>=2.90
+edge-tts>=6.1.0
+vosk>=0.3.45
+
+# Stage 4-6 — Desktop UI (PySide6 Essentials without heavy unused WebEngine/Addons)
+PySide6-Essentials>=6.7.0
+
+# Testing
+pytest>=8.0.0

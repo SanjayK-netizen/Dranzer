@@ -1,0 +1,129 @@
+"""Offscreen PySide6 UI tests verifying widgets, Dashboard, and Floating PC Bot."""
+
+from __future__ import annotations
+
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+
+class TestOffscreenUI(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        from PySide6.QtWidgets import QApplication
+
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_dashboard_and_floating_construct_and_update(self) -> None:
+        from interface import theme
+        from interface.dashboard import DashboardWindow
+        from interface.floating import FloatingAssistantWindow
+        from interface.hud import HudState
+        from system.diagnostics import BatteryInfo, SystemSnapshot
+
+        self.app.setStyleSheet(theme.BLACK_DRANZER_QSS)
+
+        dash = DashboardWindow()
+        dash.set_provider_badge("nvidia", "nvidia/nemotron-3.5-super-vl-120b-a12b", True)
+        dash.set_hud_state(HudState.THINKING, "THINKING")
+        dash.set_audio_level(0.6)
+        dash.append_message("user", "Hello")
+        dash.append_message("assistant", "Good evening, Sir.", "nemotron")
+        dash.update_telemetry(
+            SystemSnapshot(
+                cpu_percent=15.0,
+                cpu_cores_logical=16,
+                ram_percent=52.0,
+                ram_used_gb=8.3,
+                ram_total_gb=16.0,
+                disk_percent=40.0,
+                disk_used_gb=200.0,
+                disk_total_gb=500.0,
+                battery=BatteryInfo(78.0, True, None),
+                uptime_text="3h 12m",
+                date_text="Monday, 28 Dec 2026",
+                time_text="11:30:00 AM",
+                platform_name="Windows 11",
+                timestamp_iso="2026-12-28T11:30:00",
+                network_name="Wi-Fi",
+                network_connected=True,
+                top_processes=(),
+            )
+        )
+        dash.allow_close_exit()
+        dash.close()
+
+        floating = FloatingAssistantWindow()
+        floating.set_state(HudState.SPEAKING)
+        floating.set_audio_level(0.5)
+        floating.toggle_dock()
+        self.assertTrue(floating._dock.isVisible())
+        floating.close()
+
+    def test_notes_and_settings_dialogs_construct(self) -> None:
+        from core.config import AppConfig
+        from core.memory import MemoryManager
+        from interface.widgets import ConfirmActionDialog, NotesTimersDialog, SettingsDialog
+
+        with tempfile.TemporaryDirectory() as tmp:
+            memory = MemoryManager(Path(tmp) / "ui.db")
+            cfg = AppConfig(nvidia_api_key="nvapi-MockKey1234", db_path=Path(tmp) / "ui.db")
+
+            notes_dlg = NotesTimersDialog(memory)
+            notes_dlg._note_title.setText("Test")
+            notes_dlg._note_body.setText("Remember stage 6")
+            notes_dlg._on_add_note()
+            self.assertEqual(len(memory.list_notes()), 1)
+            notes_dlg.close()
+
+            settings_dlg = SettingsDialog(
+                cfg,
+                memory,
+                active_provider="nvidia",
+                active_model="nvidia/nemotron-3.5-super-vl-120b-a12b",
+                active_voice_id="en-GB-RyanNeural",
+                wake_target="floating",
+            )
+            self.assertEqual(settings_dlg.values()["provider"], "nvidia")
+            self.assertFalse(settings_dlg.values()["voice_lock_enabled"])
+            settings_dlg.close()
+
+            confirm = ConfirmActionDialog("Lock", "Lock laptop?")
+            confirm.close()
+
+    def test_social_studio_saves_drafts_and_floating_focus_timer_completes(self) -> None:
+        from core.memory import MemoryManager
+        from core.social import SocialPublisher
+        from interface.floating import FloatingAssistantWindow
+        from interface.social_dialog import SocialStudioDialog
+        from PySide6.QtTest import QSignalSpy
+
+        with tempfile.TemporaryDirectory() as tmp:
+            memory = MemoryManager(Path(tmp) / "social.db")
+            studio = SocialStudioDialog(memory, SocialPublisher())
+            studio._content_edit.setPlainText("A useful post")
+            post = studio._save_post("draft")
+            self.assertIsNotNone(post)
+            self.assertEqual(memory.list_social_posts()[0].content, "A useful post")
+            studio.close()
+
+        floating = FloatingAssistantWindow()
+        completed = QSignalSpy(floating.focus_timer_finished)
+        floating.set_telemetry(96, 82)
+        self.assertEqual(floating._bot._cpu_percent, 96)
+        self.assertEqual(floating._bot._ram_percent, 82)
+        with patch("interface.floating.time.monotonic", side_effect=[10.0, 10.0, 12.0]):
+            floating._start_focus_timer("Test focus", 1)
+            floating._update_focus_timer()
+        self.assertEqual(completed.count(), 1)
+        self.assertEqual(completed.at(0)[0], "Test focus")
+        self.assertFalse(floating.focus_timer_active)
+        floating.close()
+
+
+if __name__ == "__main__":
+    unittest.main()
