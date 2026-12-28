@@ -5,7 +5,7 @@ from __future__ import annotations
 import webbrowser
 from collections.abc import Callable
 from dataclasses import dataclass
-from urllib.parse import quote_plus
+from urllib.parse import quote_plus, urlsplit
 
 _ALLOWED_SITES: dict[str, str] = {
     "github": "https://github.com",
@@ -14,6 +14,20 @@ _ALLOWED_SITES: dict[str, str] = {
     "gmail": "https://mail.google.com",
     "stackoverflow": "https://stackoverflow.com",
 }
+
+
+def resolve_safe_url(target: str) -> str | None:
+    """Resolve an allowlisted shortcut or safe HTTP(S) URL; block unsafe schemes."""
+    raw = (target or "").strip()
+    if not raw:
+        return None
+    shortcut = _ALLOWED_SITES.get(raw.lower())
+    if shortcut is not None:
+        return shortcut
+    parts = urlsplit(raw)
+    if parts.scheme.lower() in ("https", "http") and parts.netloc:
+        return raw
+    return None
 
 
 @dataclass(frozen=True)

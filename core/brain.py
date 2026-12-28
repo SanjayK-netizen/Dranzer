@@ -25,6 +25,25 @@ from core.config import AppConfig, GEMINI_FALLBACK_MODELS
 from core.memory import MemoryManager, Message
 
 DeltaCallback = Callable[[str], None]
+ToolExecutor = Callable[[str, dict[str, Any]], dict[str, Any]]
+
+SAFE_TOOL_NAMES: frozenset[str] = frozenset(
+    {
+        "launch_app",
+        "get_system_info",
+        "open_website",
+        "search_web",
+        "search_youtube",
+        "save_note",
+        "list_notes",
+        "set_reminder",
+        "list_reminders",
+        "read_clipboard",
+        "get_active_window",
+        "draft_social_post",
+        "list_social_posts",
+    }
+)
 
 
 def build_system_instruction(user_name: str = "Sir", assistant_name: str = "BLACK DRANZER") -> str:
@@ -89,9 +108,11 @@ class BlackDranzerBrain:
         memory: MemoryManager | None = None,
         client: Any | None = None,
         nvidia_client: Any | None = None,
+        tool_executor: ToolExecutor | None = None,
     ) -> None:
         self.config = config
         self.memory = memory
+        self._tool_executor = tool_executor
 
         # Explicit provider selection: injected Gemini `client` defaults to Gemini
         # so existing unit tests and callers passing `client=` keep exact behavior.
@@ -383,7 +404,23 @@ class BlackDranzerBrain:
                     contents=contents,
                     config=gen_config,
                 )
-                reply_text = (getattr(response, "text", None) or "").strip()
+                function_calls = getattr(response, "function_calls", None)
+                if function_calls and self._tool_executor is not None:
+                    tool_summaries: list[str] = []
+                    for call in function_calls:
+                        tool_name = str(getattr(call, "name", "") or "").strip()
+                        raw_args = getattr(call, "args", None)
+                        args = dict(raw_args) if isinstance(raw_args, dict) else {}
+                        if tool_name not in SAFE_TOOL_NAMES:
+                            tool_summaries.append(f"Blocked disallowed tool '{tool_name}'.")
+                            continue
+                        outcome = self._tool_executor(tool_name, args)
+                        message = str(outcome.get("message") or outcome.get("error") or "")
+                        if message:
+                            tool_summaries.append(message)
+                    reply_text = "\n".join(tool_summaries).strip() or (getattr(response, "text", None) or "").strip()
+                else:
+                    reply_text = (getattr(response, "text", None) or "").strip()
                 if not reply_text:
                     return BrainResponse(
                         text="",

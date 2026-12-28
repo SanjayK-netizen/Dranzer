@@ -42,6 +42,53 @@ def social_platform_label(platform: str) -> str:
     return PLATFORM_LABELS[platform] if is_social_platform(platform) else platform
 
 
+def parse_ai_draft_response(raw: str) -> dict[str, str]:
+    """Parse structured TITLE / CONTENT / HASHTAGS lines from an AI draft."""
+    text = (raw or "").strip()
+    if not text:
+        return {"title": "", "content": "", "hashtags": ""}
+    title = ""
+    hashtags = ""
+    content_lines: list[str] = []
+    mode = ""
+    for line in text.splitlines():
+        upper = line.strip().upper()
+        if upper.startswith("TITLE:"):
+            title = line.split(":", 1)[1].strip()
+            mode = "title"
+        elif upper.startswith("HASHTAGS:"):
+            hashtags = line.split(":", 1)[1].strip()
+            mode = "hashtags"
+        elif upper.startswith("CONTENT:"):
+            after = line.split(":", 1)[1].strip()
+            if after:
+                content_lines.append(after)
+            mode = "content"
+        elif mode == "content" or not mode:
+            content_lines.append(line)
+    content = "\n".join(content_lines).strip()
+    if not content:
+        content = text
+    return {"title": title, "content": content, "hashtags": hashtags}
+
+
+def format_caption(content: str, hashtags: str = "") -> str:
+    """Combine post content with normalized `#hashtag` tokens."""
+    body = (content or "").strip()
+    raw_tags = [tok.strip().lstrip("#").strip(",;") for tok in (hashtags or "").replace(",", " ").split()]
+    tags: list[str] = []
+    seen: set[str] = set()
+    for tag in raw_tags:
+        cleaned = "".join(ch for ch in tag if ch.isalnum() or ch == "_")
+        if cleaned and cleaned.lower() not in seen:
+            seen.add(cleaned.lower())
+            tags.append(f"#{cleaned}")
+    if not tags:
+        return body
+    tag_line = " ".join(tags)
+    return f"{body}\n\n{tag_line}" if body else tag_line
+
+
 @dataclass(frozen=True)
 class SocialPublishResult:
     """Safe result of attempting a user-confirmed social API publish."""

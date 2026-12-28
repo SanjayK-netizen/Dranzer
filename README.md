@@ -7,7 +7,7 @@ BLACK DRANZER is a JARVIS-inspired Windows 11 desktop AI assistant built with Py
   - Full-screen futuristic graphite-and-silver Dashboard (`F11` toggle) with rotating concentric HUD rings and reactive audio waveform.
   - Brushed-titanium Floating PC Bot with smoked-glass OLED visor, cursor-tracking eyes, blinking, aperture pulse, neural scan beam, 5-bar silver equalizer, taskbar edge roaming, and expandable Quick-Command Dock.
 - **Dual AI Providers:**
-  - **NVIDIA NIM (Default):** `https://integrate.api.nvidia.com/v1` with `nvidia/nemotron-3.5-super-vl-120b-a12b` (supports streaming, reasoning content separation, and image vision analysis).
+  - **NVIDIA NIM (Default):** `https://integrate.api.nvidia.com/v1` with `nvidia/nemotron-3.5-super-vl-120b-a12b` (supports reasoning content separation and image vision analysis).
   - **Google Gemini:** Official `google-genai` SDK with automatic 404 model fallback (`gemini-3.5-flash-lite` -> `gemini-3.5-flash` -> `gemini-3-flash-preview` -> `gemini-2.5-flash`).
 - **Voice & Wake Word:**
   - Button-gated push-to-talk microphone capture (`sounddevice`, never continuously records).

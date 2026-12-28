@@ -141,7 +141,11 @@ class BlackDranzerApp:
         if self._voice_match_sensitivity not in SENSITIVITY_THRESHOLDS:
             self._log.warning("Unknown speaker-match sensitivity; using balanced matching.")
             self._voice_match_sensitivity = "balanced"
-        self.brain = BlackDranzerBrain(config, memory=self.memory)
+        self.brain = BlackDranzerBrain(
+            config,
+            memory=self.memory,
+            tool_executor=self.execute_safe_tool,
+        )
         self.social_publisher = SocialPublisher(timeout_seconds=config.timeout_seconds)
         self._social_dialog: SocialStudioDialog | None = None
         self.diagnostics = SystemDiagnostics()
@@ -180,6 +184,7 @@ class BlackDranzerApp:
             aliases=("dranzer",),
             on_detected=lambda: self.bridge.wake_detected.emit(),
             audio_verifier=self._verify_audio,
+            is_paused_fn=lambda: self.voice.is_listening or self.voice.is_speaking,
         )
         self.hotkey = GlobalHotkeyListener(
             on_triggered=lambda: self.bridge.hotkey_pressed.emit()
@@ -421,7 +426,13 @@ class BlackDranzerApp:
         else:
             self._set_state(HudState.IDLE, "Ready, Sir.")
 
-    def handle_prompt(self, text: str, image_path: str = "") -> None:
+    def handle_prompt(
+        self,
+        text: str,
+        image_path: str = "",
+        *,
+        local_commands: bool = True,
+    ) -> None:
         clean = (text or "").strip()
         if not clean:
             return
@@ -429,8 +440,8 @@ class BlackDranzerApp:
         display_user = f"[Image: {Path(image_path).name}] {clean}" if image_path else clean
         self.dashboard.append_message("user", display_user)
 
-        # Check safe local commands first (skip when user attaches an image for Vision analysis)
-        if not image_path:
+        # Check safe local commands first (skip when disabled or when attaching an image for Vision analysis)
+        if local_commands and not image_path:
             match = parse_local_command(clean)
             if match.kind == "app_launch":
                 self.launch_approved_app(match.payload)
@@ -602,12 +613,76 @@ class BlackDranzerApp:
     # Clipboard Summary (On Demand Only)
     # ------------------------------------------------------------------
 
+    def execute_safe_tool(self, tool_name: str, args: dict[str, object]) -> dict[str, object]:
+        """Execute an allowlisted safe tool call requested by Gemini."""
+        name = (tool_name or "").strip()
+        if name == "get_system_info":
+            return {"ok": True, "message": self._execute_info_query(str(args.get("query") or "system_status"))}
+        if name == "open_website":
+            res = self.web.open_site(str(args.get("site") or ""))
+            return {"ok": res.ok, "message": res.message if res.ok else (res.error or res.message)}
+        if name == "search_web":
+            res = self.web.search_google(str(args.get("query") or ""))
+            return {"ok": res.ok, "message": res.message if res.ok else (res.error or res.message)}
+        if name == "search_youtube":
+            res = self.web.search_youtube(str(args.get("query") or ""))
+            return {"ok": res.ok, "message": res.message if res.ok else (res.error or res.message)}
+        if name == "save_note":
+            title = str(args.get("title") or "Note").strip()
+            body = str(args.get("content") or "").strip()
+            if not body:
+                return {"ok": False, "error": "Note content cannot be empty."}
+            note = self.memory.add_note(title, body)
+            return {"ok": True, "message": f"Saved note '{note.title}': {note.content}"}
+        if name == "list_notes":
+            return {"ok": True, "message": self._execute_info_query("list_notes")}
+        if name == "set_reminder":
+            body = str(args.get("message") or "").strip()
+            try:
+                delay = float(args.get("delay_seconds", 60))
+            except (TypeError, ValueError):
+                return {"ok": False, "error": "Invalid reminder delay."}
+            rem = self.memory.add_reminder(body, delay)
+            return {"ok": True, "message": f"Reminder set: {rem.message}"}
+        if name == "list_reminders":
+            items = self.memory.list_reminders(include_fired=False)
+            if not items:
+                return {"ok": True, "message": "You have no active reminders."}
+            return {"ok": True, "message": "\n".join(f"- {r.message}" for r in items)}
+        if name == "read_clipboard":
+            ok, content = read_clipboard_text()
+            return {"ok": ok, "message": content if ok else "", "error": "" if ok else content}
+        if name == "get_active_window":
+            return {"ok": True, "message": self._execute_info_query("active_window")}
+        if name == "list_social_posts":
+            return {"ok": True, "message": self._execute_info_query("scheduled_posts")}
+        if name == "draft_social_post":
+            platform = str(args.get("platform") or "linkedin").strip().lower()
+            content = str(args.get("content") or "").strip()
+            if not content:
+                return {"ok": False, "error": "Draft content cannot be empty."}
+            post = self.memory.add_social_post(platform=platform, content=content, status="draft")
+            return {"ok": True, "message": f"Saved {social_platform_label(post.platform)} draft."}
+        if name == "launch_app":
+            app_id = str(args.get("app_id") or "").strip().lower()
+            app = get_approved_app(app_id)
+            if app is None:
+                return {"ok": False, "error": f"Blocked: '{app_id}' is not in the approved allowlist."}
+            if app.requires_confirmation:
+                return {"ok": False, "error": f"Confirmation required to launch '{app.display_name}'. Please run it directly."}
+            res = self.launcher.launch(app_id, confirmed=False)
+            return {"ok": res.ok, "message": res.message if res.ok else (res.error or res.message)}
+        return {"ok": False, "error": f"Unknown or disallowed tool '{name}'."}
+
     def summarize_clipboard(self) -> None:
         ok, content = read_clipboard_text()
         if not ok:
             self._post_assistant_reply(content, meta="clipboard", speak=False)
             return
-        self.handle_prompt(f"Briefly summarize or explain what I just copied:\n\n{content}")
+        self.handle_prompt(
+            f"Briefly summarize or explain what I just copied:\n\n{content}",
+            local_commands=False,
+        )
 
     # ------------------------------------------------------------------
     # Voice Controls & Offline Wake Word

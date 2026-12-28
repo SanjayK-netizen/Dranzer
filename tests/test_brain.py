@@ -105,6 +105,33 @@ class TestBlackDranzerBrain(unittest.TestCase):
         self.assertFalse(res.ok)
         self.assertIn("Authentication failed", res.error or "")
 
+    def test_gemini_executes_safe_tool_calls_and_blocks_disallowed(self) -> None:
+        fake_client = MagicMock()
+        fake_client.models.generate_content.return_value = SimpleNamespace(
+            text="",
+            function_calls=[
+                SimpleNamespace(name="search_youtube", args={"query": "PySide6"}),
+                SimpleNamespace(name="run_shell_cmd", args={"cmd": "whoami"}),
+            ],
+        )
+        executed: list[tuple[str, dict]] = []
+
+        def fake_executor(name: str, args: dict) -> dict:
+            executed.append((name, args))
+            return {"ok": True, "message": f"Executed {name}"}
+
+        brain = BlackDranzerBrain(
+            self.config,
+            memory=self.memory,
+            client=fake_client,
+            tool_executor=fake_executor,
+        )
+        res = brain.generate_reply("Search YouTube and run shell")
+        self.assertTrue(res.ok)
+        self.assertEqual(executed, [("search_youtube", {"query": "PySide6"})])
+        self.assertIn("Executed search_youtube", res.text)
+        self.assertIn("Blocked disallowed tool 'run_shell_cmd'", res.text)
+
 
 if __name__ == "__main__":
     unittest.main()

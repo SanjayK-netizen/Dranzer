@@ -68,6 +68,7 @@ class WakeWordListener:
         model_dir: Path | str | None = None,
         on_detected: Callable[[], None] | None = None,
         audio_verifier: AudioVerifier | None = None,
+        is_paused_fn: Callable[[], bool] | None = None,
         cooldown_seconds: float = 2.5,
     ) -> None:
         self.wake_word = wake_word.strip().lower() or DEFAULT_WAKE_WORD
@@ -81,6 +82,7 @@ class WakeWordListener:
         self.model_dir = Path(model_dir) if model_dir is not None else DEFAULT_VOSK_MODEL_DIR
         self._on_detected = on_detected
         self._audio_verifier = audio_verifier
+        self._is_paused_fn = is_paused_fn
         self.cooldown_seconds = max(0.5, float(cooldown_seconds))
 
         self._stop_event = threading.Event()
@@ -136,7 +138,7 @@ class WakeWordListener:
             import sounddevice as sd
             from vosk import KaldiRecognizer, Model, SetLogLevel
 
-            SetLogLevel(-1)
+            SetLogLevel(0)  # Temporary diagnostic logging for Task 3 wake-phrase check
             model = Model(str(self.model_dir))
             grammar = json.dumps([*self.wake_words, "[unk]"])
             recognizer = KaldiRecognizer(model, SAMPLE_RATE, grammar)
@@ -153,6 +155,10 @@ class WakeWordListener:
                     data, _overflow = stream.read(BLOCK_SIZE)
                     chunk = bytes(data)
                     if not chunk:
+                        continue
+                    if self._is_paused_fn is not None and self._is_paused_fn():
+                        recognizer.Reset()
+                        audio_buffer.clear()
                         continue
                     audio_buffer.append(chunk)
                     detected = False

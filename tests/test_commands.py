@@ -49,8 +49,31 @@ class TestLocalCommands(unittest.TestCase):
         self.assertEqual(parse_local_command("Write a LinkedIn post about Python").title, "linkedin")
         self.assertEqual(parse_local_command("show my scheduled posts").payload, "scheduled_posts")
         self.assertEqual(parse_local_command("start deep work").payload, "start_deep_work")
+        self.assertEqual(parse_local_command("start pomodoro").payload, "start_focus")
+        self.assertEqual(parse_local_command("25 minute timer").payload, "start_focus")
         self.assertEqual(parse_local_command("start break").payload, "start_break")
         self.assertEqual(parse_local_command("stop timer").payload, "stop_timer")
+        self.assertEqual(parse_local_command("cancel timer").payload, "stop_timer")
+
+    def test_clipboard_active_window_and_memory_commands_require_whole_match(self) -> None:
+        self.assertEqual(parse_local_command("summarize clipboard").kind, "clipboard_summarize")
+        self.assertEqual(parse_local_command("what i just copied").kind, "clipboard_summarize")
+        self.assertEqual(parse_local_command("active window").payload, "active_window")
+        self.assertEqual(parse_local_command("top processes").payload, "top_processes")
+        self.assertEqual(parse_local_command("memory hogs").payload, "top_processes")
+
+        self.assertEqual(
+            parse_local_command("How do I resize the active window in tkinter?").kind,
+            "none",
+        )
+        self.assertEqual(
+            parse_local_command("What are memory hogs in C++?").kind,
+            "none",
+        )
+        self.assertEqual(
+            parse_local_command("Briefly summarize what I just copied in Python").kind,
+            "none",
+        )
 
     def test_regular_chat_falls_through_to_ai(self) -> None:
         self.assertEqual(parse_local_command("Explain quantum tunneling simply").kind, "none")

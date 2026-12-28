@@ -9,7 +9,7 @@ from unittest.mock import MagicMock
 
 from core.memory import MemoryManager
 from core.wakeword import WakeWordListener, text_contains_wake_word, text_is_exact_wake_word
-from system.web import WebLauncher
+from system.web import WebLauncher, resolve_safe_url
 
 
 class TestNotesAndReminders(unittest.TestCase):
@@ -61,6 +61,13 @@ class TestWebAndWakeWord(unittest.TestCase):
             WakeWordListener(wake_word="dranzer veliya vaaaa", aliases=("dranzer",)).wake_words,
             ("dranzer veliya vaaaa", "dranzer"),
         )
+
+    def test_resolve_safe_url_blocks_unsafe_schemes(self) -> None:
+        self.assertEqual(resolve_safe_url("github"), "https://github.com")
+        self.assertEqual(resolve_safe_url("https://example.com/docs"), "https://example.com/docs")
+        self.assertIsNone(resolve_safe_url("javascript:alert(1)"))
+        self.assertIsNone(resolve_safe_url("file:///C:/Windows/System32"))
+        self.assertIsNone(resolve_safe_url("ftp://example.com"))
 
 
 if __name__ == "__main__":

@@ -297,6 +297,7 @@ class FloatingAssistantWindow(QWidget):
         self._roam_dir = 1
         self._dock_open = False
         self._focus_deadline: float | None = None
+        self._focus_remaining_paused: float | None = None
         self._focus_duration = 0
         self._focus_mode = ""
 
@@ -453,7 +454,11 @@ class FloatingAssistantWindow(QWidget):
 
     @property
     def focus_timer_active(self) -> bool:
-        return self._focus_deadline is not None
+        return self._focus_deadline is not None or self._focus_remaining_paused is not None
+
+    @property
+    def focus_timer_paused(self) -> bool:
+        return self._focus_remaining_paused is not None
 
     def start_focus_timer(self, *, deep_work: bool = False) -> None:
         minutes = 50 if deep_work else 25
@@ -463,8 +468,30 @@ class FloatingAssistantWindow(QWidget):
     def start_break_timer(self) -> None:
         self._start_focus_timer("Break", 5 * 60)
 
+    def toggle_pause_focus_timer(self) -> bool:
+        """Pause an active focus timer or resume a paused one. Returns True when paused."""
+        if self._focus_deadline is not None:
+            remaining = max(0.0, self._focus_deadline - time.monotonic())
+            self._focus_tick.stop()
+            self._focus_deadline = None
+            self._focus_remaining_paused = remaining
+            minutes, seconds = divmod(math.ceil(remaining), 60)
+            self._focus_label.setText(f"{self._focus_mode}  {minutes:02d}:{seconds:02d} (paused)")
+            self._focus_badge.setText("PAUSED")
+            return True
+        if self._focus_remaining_paused is not None:
+            remaining = max(0.0, self._focus_remaining_paused)
+            self._focus_remaining_paused = None
+            self._focus_deadline = time.monotonic() + remaining
+            self._update_focus_timer()
+            if self._focus_deadline is not None:
+                self._focus_tick.start()
+            return False
+        return False
+
     def _start_focus_timer(self, mode: str, duration_seconds: int) -> None:
         self._focus_tick.stop()
+        self._focus_remaining_paused = None
         self._focus_mode = mode
         self._focus_duration = duration_seconds
         self._focus_deadline = time.monotonic() + duration_seconds
@@ -485,6 +512,7 @@ class FloatingAssistantWindow(QWidget):
             completed_mode = self._focus_mode
             self._focus_tick.stop()
             self._focus_deadline = None
+            self._focus_remaining_paused = None
             self._focus_mode = ""
             self._bot.set_focus_progress(None)
             self._focus_label.setText(f"{completed_mode} complete")
@@ -494,6 +522,7 @@ class FloatingAssistantWindow(QWidget):
     def stop_focus_timer(self) -> None:
         self._focus_tick.stop()
         self._focus_deadline = None
+        self._focus_remaining_paused = None
         self._focus_mode = ""
         self._focus_duration = 0
         self._focus_label.clear()
@@ -557,6 +586,12 @@ class FloatingAssistantWindow(QWidget):
         act_deep_work.triggered.connect(lambda: self.start_focus_timer(deep_work=True))
         act_break = QAction("Start Break (5 min)", self)
         act_break.triggered.connect(self.start_break_timer)
+        act_pause_focus = QAction(
+            "Resume Focus Timer" if self.focus_timer_paused else "Pause Focus Timer",
+            self,
+        )
+        act_pause_focus.setEnabled(self.focus_timer_active)
+        act_pause_focus.triggered.connect(self.toggle_pause_focus_timer)
         act_stop_focus = QAction("Stop Focus Timer", self)
         act_stop_focus.triggered.connect(self.stop_focus_timer)
         act_hide = QAction("Hide to Tray", self)
@@ -572,6 +607,7 @@ class FloatingAssistantWindow(QWidget):
         menu.addAction(act_focus)
         menu.addAction(act_deep_work)
         menu.addAction(act_break)
+        menu.addAction(act_pause_focus)
         menu.addAction(act_stop_focus)
         menu.addSeparator()
         menu.addAction(act_hide)

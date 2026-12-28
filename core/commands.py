@@ -107,13 +107,13 @@ def parse_local_command(text: str) -> CommandMatch:
     if lowered in ("show my scheduled posts", "show scheduled posts", "list scheduled posts"):
         return CommandMatch(kind="reply", payload="scheduled_posts")
 
-    if lowered in ("start focus", "start focus timer", "start 25 minute focus"):
+    if lowered in ("start focus", "start focus timer", "start 25 minute focus", "start pomodoro", "focus mode", "25 minute timer"):
         return CommandMatch(kind="focus_timer", payload="start_focus")
     if lowered in ("start deep work", "start deep work timer", "start 50 minute focus"):
         return CommandMatch(kind="focus_timer", payload="start_deep_work")
-    if lowered in ("start break", "start break timer", "start 5 minute break"):
+    if lowered in ("start break", "start break timer", "start 5 minute break", "5 minute break"):
         return CommandMatch(kind="focus_timer", payload="start_break")
-    if lowered in ("stop timer", "stop focus timer", "cancel focus timer"):
+    if lowered in ("stop timer", "stop focus timer", "cancel focus timer", "stop focus", "stop pomodoro", "cancel timer"):
         return CommandMatch(kind="focus_timer", payload="stop_timer")
 
     # Notes
@@ -153,13 +153,28 @@ def parse_local_command(text: str) -> CommandMatch:
             return CommandMatch(kind="web_open", payload=site)
 
     # Clipboard & active window
-    if any(p in lowered for p in ("what i just copied", "summarize clipboard", "read clipboard", "summarize my clipboard")):
+    if lowered in (
+        "what i just copied",
+        "summarize what i just copied",
+        "summarize clipboard",
+        "read clipboard",
+        "summarize my clipboard",
+    ):
         return CommandMatch(kind="clipboard_summarize")
-    if any(p in lowered for p in ("what window do i have open", "active window", "current window")):
+    if lowered in (
+        "what window do i have open",
+        "active window",
+        "current window",
+    ):
         return CommandMatch(kind="reply", payload="active_window")
 
     # Diagnostics
-    if any(p in lowered for p in ("what's using my ram", "whats using my ram", "top processes", "memory hogs")):
+    if lowered in (
+        "what's using my ram",
+        "whats using my ram",
+        "top processes",
+        "memory hogs",
+    ):
         return CommandMatch(kind="reply", payload="top_processes")
     if lowered in ("system status", "status report", "diagnostics", "system diagnostics", "health check"):
         return CommandMatch(kind="reply", payload="system_status")

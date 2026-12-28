@@ -122,7 +122,47 @@ class TestOffscreenUI(unittest.TestCase):
         self.assertEqual(completed.count(), 1)
         self.assertEqual(completed.at(0)[0], "Test focus")
         self.assertFalse(floating.focus_timer_active)
+
+        with patch("interface.floating.time.monotonic", side_effect=[100.0, 100.0, 120.0, 150.0, 150.0]):
+            floating._start_focus_timer("Pause test", 60)
+            self.assertTrue(floating.toggle_pause_focus_timer())
+            self.assertTrue(floating.focus_timer_paused)
+            self.assertTrue(floating.focus_timer_active)
+            self.assertFalse(floating.toggle_pause_focus_timer())
+            self.assertFalse(floating.focus_timer_paused)
+        floating.stop_focus_timer()
         floating.close()
+
+    def test_summarize_clipboard_reaches_ai_once_without_recursion(self) -> None:
+        from unittest.mock import MagicMock
+
+        import main as app_main
+
+        controller = app_main.BlackDranzerApp.__new__(app_main.BlackDranzerApp)
+        controller.dashboard = MagicMock()
+        controller.bridge = MagicMock()
+        controller.brain = MagicMock()
+        controller.brain.chat.return_value = MagicMock(ok=True, text="Summary")
+        controller._set_state = MagicMock()
+        controller._busy = False
+        controller._active_conv_id = None
+
+        class _SyncThread:
+            def __init__(self, target, name=None, daemon=None) -> None:
+                self._target = target
+
+            def start(self) -> None:
+                self._target()
+
+        with (
+            patch.object(app_main, "read_clipboard_text", return_value=(True, "Copied sample text")),
+            patch.object(app_main.threading, "Thread", _SyncThread),
+        ):
+            controller.summarize_clipboard()
+
+        controller.brain.chat.assert_called_once()
+        sent_prompt = controller.brain.chat.call_args.args[0]
+        self.assertIn("Copied sample text", sent_prompt)
 
 
 if __name__ == "__main__":

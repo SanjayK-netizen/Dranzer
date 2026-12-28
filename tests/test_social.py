@@ -7,7 +7,7 @@ import os
 import unittest
 from unittest.mock import MagicMock, patch
 
-from core.social import SocialPublisher, build_post_prompt
+from core.social import SocialPublisher, build_post_prompt, format_caption, parse_ai_draft_response
 
 
 class TestSocialFeatures(unittest.TestCase):
@@ -41,6 +41,15 @@ class TestSocialFeatures(unittest.TestCase):
         self.assertIn(".env", missing.message)
         self.assertFalse(too_long.ok)
         self.assertIn("280-character", too_long.message)
+
+    def test_parse_ai_draft_and_format_caption(self) -> None:
+        parsed = parse_ai_draft_response(
+            "TITLE: Launch Day\nCONTENT: Building BLACK DRANZER!\nHASHTAGS: python, #PySide6, python"
+        )
+        self.assertEqual(parsed["title"], "Launch Day")
+        self.assertEqual(parsed["content"], "Building BLACK DRANZER!")
+        caption = format_caption(parsed["content"], parsed["hashtags"])
+        self.assertEqual(caption, "Building BLACK DRANZER!\n\n#python #PySide6")
 
 
 if __name__ == "__main__":
