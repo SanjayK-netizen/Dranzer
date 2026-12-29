@@ -399,9 +399,18 @@ class FloatingAssistantWindow(QWidget):
         self._anim_timer = QTimer(self)
         self._anim_timer.setInterval(33)
         self._anim_timer.timeout.connect(self._on_tick)
-        self._anim_timer.start()
 
         self.position_default()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if not self._anim_timer.isActive():
+            self._anim_timer.start()
+
+    def hideEvent(self, event) -> None:
+        if self._anim_timer.isActive():
+            self._anim_timer.stop()
+        super().hideEvent(event)
 
     def position_default(self) -> None:
         screen = QApplication.primaryScreen()
@@ -496,6 +505,7 @@ class FloatingAssistantWindow(QWidget):
         self._focus_duration = duration_seconds
         self._focus_deadline = time.monotonic() + duration_seconds
         self._focus_label.show()
+        self._focus_badge.show()
         self._update_focus_timer()
         self._focus_tick.start()
 

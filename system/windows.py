@@ -27,7 +27,15 @@ _KEYEVENTF_KEYUP = 0x0002
 # Power action commands (never constructed from user text!)
 _POWER_COMMANDS: dict[str, list[str]] = {
     "lock": ["rundll32.exe", "user32.dll,LockWorkStation"],
-    "sleep": ["rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0"],
+    "sleep": [
+        "powershell.exe",
+        "-NoProfile",
+        "-NonInteractive",
+        "-WindowStyle",
+        "Hidden",
+        "-Command",
+        "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Application]::SetSuspendState([System.Windows.Forms.PowerState]::Suspend, $false, $false)",
+    ],
     "shutdown": ["shutdown.exe", "/s", "/t", "15"],
     "restart": ["shutdown.exe", "/r", "/t", "15"],
     "cancel_shutdown": ["shutdown.exe", "/a"],
@@ -74,10 +82,10 @@ APPROVED_APPS: dict[str, ApprovedApp] = {
     "volume_mute": ApprovedApp("volume_mute", "Mute Volume", "Toggle system mute.", "volume_mute", kind="hotkey_vk", category="Audio"),
     # Settings panes
     "settings": ApprovedApp("settings", "Windows Settings", "Open Windows 11 Settings.", "ms-settings:", kind="uri", requires_confirmation=True, category="System"),
-    "wifi_settings": ApprovedApp("wifi_settings", "Wi-Fi Settings", "Open network & Wi-Fi settings.", "ms-settings:network-wifi", kind="uri", category="Settings"),
-    "bluetooth_settings": ApprovedApp("bluetooth_settings", "Bluetooth Settings", "Manage Bluetooth devices.", "ms-settings:bluetooth", kind="uri", category="Settings"),
-    "display_settings": ApprovedApp("display_settings", "Display Settings", "Adjust screen & brightness.", "ms-settings:display", kind="uri", category="Settings"),
-    "sound_settings": ApprovedApp("sound_settings", "Sound Settings", "Configure audio devices.", "ms-settings:sound", kind="uri", category="Settings"),
+    "wifi_settings": ApprovedApp("wifi_settings", "Wi-Fi Settings", "Open network & Wi-Fi settings.", "ms-settings:network-wifi", kind="uri", requires_confirmation=True, category="Settings"),
+    "bluetooth_settings": ApprovedApp("bluetooth_settings", "Bluetooth Settings", "Manage Bluetooth devices.", "ms-settings:bluetooth", kind="uri", requires_confirmation=True, category="Settings"),
+    "display_settings": ApprovedApp("display_settings", "Display Settings", "Adjust screen & brightness.", "ms-settings:display", kind="uri", requires_confirmation=True, category="Settings"),
+    "sound_settings": ApprovedApp("sound_settings", "Sound Settings", "Configure audio devices.", "ms-settings:sound", kind="uri", requires_confirmation=True, category="Settings"),
     # Consequential system & power controls (mandatory confirmation)
     "task_manager": ApprovedApp("task_manager", "Task Manager", "Inspect processes and performance.", "taskmgr.exe", requires_confirmation=True, category="System"),
     "control_panel": ApprovedApp("control_panel", "Control Panel", "Classic Windows settings console.", "control.exe", requires_confirmation=True, category="System"),
@@ -237,7 +245,11 @@ class WindowsAppLauncher:
 
             if app.kind == "power":
                 cmd = _POWER_COMMANDS[app.target]
-                self._popen(cmd, shell=False, close_fds=True)
+                creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if app.target == "sleep" else 0
+                if creation_flags:
+                    self._popen(cmd, shell=False, close_fds=True, creationflags=creation_flags)
+                else:
+                    self._popen(cmd, shell=False, close_fds=True)
                 msg = (
                     "Shutdown/restart cancelled."
                     if app.target == "cancel_shutdown"

@@ -40,7 +40,16 @@ class BlackDranzerHUDWidget(QWidget):
         self._timer = QTimer(self)
         self._timer.setInterval(33)  # ~30 FPS smooth & light on CPU
         self._timer.timeout.connect(self._tick)
-        self._timer.start()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if not self._timer.isActive():
+            self._timer.start()
+
+    def hideEvent(self, event) -> None:
+        if self._timer.isActive():
+            self._timer.stop()
+        super().hideEvent(event)
 
     @property
     def state(self) -> HudState:

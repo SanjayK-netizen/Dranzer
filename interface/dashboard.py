@@ -55,6 +55,8 @@ class DashboardWindow(QMainWindow):
 
         self._attached_image_path: str = ""
         self._allow_quit = False
+        self._streaming_bubble: ChatBubbleWidget | None = None
+        self._streaming_text = ""
 
         # F11 toggles true full-screen mode
         self._fullscreen_shortcut = QShortcut(QKeySequence("F11"), self)
@@ -211,7 +213,7 @@ class DashboardWindow(QMainWindow):
 
         # Compact animated HUD centerpiece
         self._hud = BlackDranzerHUDWidget(compact=False)
-        self._hud.setFixedHeight(205)
+        self._hud.setFixedHeight(210)
         lay.addWidget(self._hud)
 
         # Recognized speech / live status banner
@@ -383,6 +385,7 @@ class DashboardWindow(QMainWindow):
 
     def set_hud_state(self, state: HudState, subtitle: str | None = None) -> None:
         self._hud.set_state(state, subtitle)
+        self._mic_btn.setText("Listening..." if state == HudState.LISTENING else "Mic")
 
     def set_audio_level(self, level: float) -> None:
         self._hud.set_audio_level(level)
@@ -407,6 +410,8 @@ class DashboardWindow(QMainWindow):
         self._wake_word_btn.style().polish(self._wake_word_btn)
 
     def clear_chat(self) -> None:
+        self._streaming_bubble = None
+        self._streaming_text = ""
         while self._chat_layout.count() > 1:
             item = self._chat_layout.takeAt(0)
             widget = item.widget()
@@ -417,6 +422,37 @@ class DashboardWindow(QMainWindow):
         bubble = ChatBubbleWidget(role, text, meta)
         self._chat_layout.insertWidget(self._chat_layout.count() - 1, bubble)
         QTimer.singleShot(25, self._scroll_to_bottom)
+
+    def append_streaming_delta(self, chunk: str, meta: str = "streaming") -> None:
+        if not chunk:
+            return
+        if self._streaming_bubble is None:
+            self._streaming_text = chunk
+            bubble = ChatBubbleWidget("assistant", self._streaming_text, meta)
+            self._streaming_bubble = bubble
+            self._chat_layout.insertWidget(self._chat_layout.count() - 1, bubble)
+        else:
+            self._streaming_text += chunk
+            self._streaming_bubble.set_text(self._streaming_text)
+        QTimer.singleShot(25, self._scroll_to_bottom)
+
+    def finalize_streaming_message(self, text: str, meta: str = "") -> None:
+        if self._streaming_bubble is not None:
+            self._streaming_bubble.set_text(text)
+            self._streaming_bubble.set_meta(meta)
+            self._streaming_bubble = None
+            self._streaming_text = ""
+            QTimer.singleShot(25, self._scroll_to_bottom)
+        else:
+            self.append_message("assistant", text, meta)
+
+    def discard_streaming_message(self) -> None:
+        if self._streaming_bubble is not None:
+            bubble = self._streaming_bubble
+            self._streaming_bubble = None
+            self._streaming_text = ""
+            self._chat_layout.removeWidget(bubble)
+            bubble.deleteLater()
 
     def load_messages(self, messages: list[Message]) -> None:
         self.clear_chat()
@@ -474,9 +510,15 @@ class DashboardWindow(QMainWindow):
             f"{snap.network_name} • {snap.uptime_text}",
         )
 
-        self._proc_list.clear()
-        for proc in snap.top_processes:
-            self._proc_list.addItem(f"{proc.name[:16]:<16} {proc.memory_mb:>6.0f} MB")
+        rows = [f"{proc.name[:16]:<16} {proc.memory_mb:>6.0f} MB" for proc in snap.top_processes]
+        for idx, text in enumerate(rows):
+            existing = self._proc_list.item(idx)
+            if existing is None:
+                self._proc_list.addItem(text)
+            elif existing.text() != text:
+                existing.setText(text)
+        while self._proc_list.count() > len(rows):
+            self._proc_list.takeItem(self._proc_list.count() - 1)
 
     def clear_attachment(self) -> None:
         self._attached_image_path = ""

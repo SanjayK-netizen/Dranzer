@@ -70,13 +70,36 @@ class TestWindowsAppLauncher(unittest.TestCase):
         startfile = MagicMock()
         launcher = WindowsAppLauncher(startfile_fn=startfile, is_windows=True)
 
-        blocked = launcher.launch("settings", confirmed=False)
-        self.assertTrue(blocked.needs_confirmation)
-        startfile.assert_not_called()
+        for app_id, uri in (
+            ("settings", "ms-settings:"),
+            ("wifi_settings", "ms-settings:network-wifi"),
+            ("bluetooth_settings", "ms-settings:bluetooth"),
+            ("display_settings", "ms-settings:display"),
+            ("sound_settings", "ms-settings:sound"),
+        ):
+            blocked = launcher.launch(app_id, confirmed=False)
+            self.assertTrue(blocked.needs_confirmation, app_id)
+            startfile.assert_not_called()
 
-        res = launcher.launch("settings", confirmed=True)
+            res = launcher.launch(app_id, confirmed=True)
+            self.assertTrue(res.ok, app_id)
+            startfile.assert_called_once_with(uri)
+            startfile.reset_mock()
+
+    def test_sleep_uses_suspend_state_not_rundll32(self) -> None:
+        popen = MagicMock()
+        launcher = WindowsAppLauncher(popen_fn=popen, is_windows=True)
+
+        blocked = launcher.launch("sleep", confirmed=False)
+        self.assertTrue(blocked.needs_confirmation)
+        popen.assert_not_called()
+
+        res = launcher.launch("sleep", confirmed=True)
         self.assertTrue(res.ok)
-        startfile.assert_called_once_with("ms-settings:")
+        cmd = popen.call_args.args[0]
+        self.assertEqual(cmd[0].lower(), "powershell.exe")
+        self.assertIn("PowerState]::Suspend", cmd[-1])
+        self.assertFalse(popen.call_args.kwargs.get("shell"))
 
     def test_missing_executable_reports_error(self) -> None:
         popen = MagicMock()

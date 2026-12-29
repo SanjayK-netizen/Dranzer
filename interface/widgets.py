@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from datetime import datetime
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -58,25 +59,43 @@ class ChatBubbleWidget(QFrame):
             "font-size: 10px; font-weight: 700; letter-spacing: 1.5px;"
         )
         header.addWidget(sender_lbl)
+        self._meta_lbl: QLabel | None = None
         if meta:
             meta_lbl = QLabel(meta)
             meta_lbl.setStyleSheet(f"color: {theme.TEXT_DIM}; font-size: 10px;")
             header.addWidget(meta_lbl)
+            self._meta_lbl = meta_lbl
         header.addStretch(1)
 
+        self._header = header
+        self._text = text
         if not is_user:
             copy_btn = QPushButton("Copy")
             copy_btn.setFixedHeight(22)
             copy_btn.setStyleSheet("font-size: 10px; padding: 1px 8px;")
-            copy_btn.clicked.connect(lambda: QApplication.clipboard().setText(text))
+            copy_btn.clicked.connect(lambda: QApplication.clipboard().setText(self._text))
             header.addWidget(copy_btn)
         layout.addLayout(header)
 
-        body = QLabel(text)
-        body.setWordWrap(True)
-        body.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        body.setStyleSheet(f"color: {theme.TEXT_PRIMARY}; font-size: 13px; line-height: 1.45;")
-        layout.addWidget(body)
+        self._body = QLabel(text)
+        self._body.setWordWrap(True)
+        self._body.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self._body.setStyleSheet(f"color: {theme.TEXT_PRIMARY}; font-size: 13px; line-height: 1.45;")
+        layout.addWidget(self._body)
+
+    def set_text(self, text: str) -> None:
+        self._text = text
+        self._body.setText(text)
+
+    def set_meta(self, meta: str) -> None:
+        if self._meta_lbl is not None:
+            self._meta_lbl.setText(meta)
+            self._meta_lbl.setVisible(bool(meta))
+        elif meta:
+            meta_lbl = QLabel(meta)
+            meta_lbl.setStyleSheet(f"color: {theme.TEXT_DIM}; font-size: 10px;")
+            self._header.insertWidget(1, meta_lbl)
+            self._meta_lbl = meta_lbl
 
 
 class MetricCard(QFrame):
@@ -258,7 +277,11 @@ class NotesTimersDialog(QDialog):
     def _refresh_reminders(self) -> None:
         self._rem_list.clear()
         for rem in self._memory.list_reminders(include_fired=False):
-            item = QListWidgetItem(f"{rem.message}  (due {rem.due_at.replace('T', ' ')})")
+            try:
+                due_text = datetime.fromisoformat(rem.due_at).astimezone().strftime("%Y-%m-%d %H:%M")
+            except ValueError:
+                due_text = rem.due_at.replace("T", " ")
+            item = QListWidgetItem(f"{rem.message}  (due {due_text})")
             item.setData(Qt.ItemDataRole.UserRole, rem.id)
             self._rem_list.addItem(item)
 

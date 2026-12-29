@@ -102,9 +102,25 @@ def build_black_dranzer_icon(size: int = 256) -> QIcon:
     return QIcon(pixmap)
 
 
+def _format_duration(delay_seconds: float) -> str:
+    """Format a reminder duration consistently with MemoryManager's 1-second minimum."""
+    total_seconds = max(1, round(max(1.0, float(delay_seconds))))
+    if total_seconds >= 3600:
+        hours, rem = divmod(total_seconds, 3600)
+        mins = rem // 60
+        if mins == 0:
+            return f"{hours} {'hour' if hours == 1 else 'hours'}"
+        return f"{hours}h {mins}m"
+    if total_seconds >= 60:
+        mins = max(1, round(total_seconds / 60))
+        return f"{mins} {'minute' if mins == 1 else 'minutes'}"
+    return f"{total_seconds} {'second' if total_seconds == 1 else 'seconds'}"
+
+
 class _Bridge(QObject):
     """Thread-safe Qt signal bridge from background workers to the GUI thread."""
 
+    ai_delta = Signal(str)
     ai_done = Signal(object, bool)  # (BrainResponse, speak_reply)
     listen_done = Signal(object)  # ListenResult
     speak_done = Signal(object)  # SpeakResult
@@ -274,6 +290,7 @@ class BlackDranzerApp:
 
     def _wire_signals(self) -> None:
         # Bridge callbacks (worker -> GUI thread)
+        self.bridge.ai_delta.connect(self._on_ai_delta)
         self.bridge.ai_done.connect(self._on_ai_done)
         self.bridge.listen_done.connect(self._on_listen_done)
         self.bridge.speak_done.connect(self._on_speak_done)
@@ -489,10 +506,9 @@ class BlackDranzerApp:
                 return
             if match.kind == "reminder_saved":
                 rem = self.memory.add_reminder(match.payload, match.delay_seconds)
-                mins = max(1, round(match.delay_seconds / 60)) if match.delay_seconds >= 60 else int(match.delay_seconds)
-                unit = "minute(s)" if match.delay_seconds >= 60 else "second(s)"
+                duration_label = _format_duration(match.delay_seconds)
                 self._post_assistant_reply(
-                    f"Timer set for {mins} {unit}: {rem.message}.",
+                    f"Timer set for {duration_label}: {rem.message}.",
                     meta="reminder",
                 )
                 return
@@ -515,6 +531,7 @@ class BlackDranzerApp:
                 clean,
                 conversation_id=conv_id,
                 image_path=image_path or None,
+                on_delta=lambda chunk: self.bridge.ai_delta.emit(chunk),
             )
             self.bridge.ai_done.emit(res, True)
 
@@ -562,6 +579,9 @@ class BlackDranzerApp:
             )
         return "Query complete."
 
+    def _on_ai_delta(self, chunk: str) -> None:
+        self.dashboard.append_streaming_delta(chunk, self.brain.model.split("/")[-1])
+
     def _on_ai_done(self, response: BrainResponse, speak_reply: bool) -> None:
         self._busy = False
         self.dashboard.set_busy(False)
@@ -571,13 +591,14 @@ class BlackDranzerApp:
 
         if response.ok:
             short_model = response.model.split("/")[-1]
-            self.dashboard.append_message("assistant", response.text, short_model)
+            self.dashboard.finalize_streaming_message(response.text, short_model)
             self.floating.set_status_text(response.text)
             if speak_reply and not self.voice.muted:
                 self._speak_async(response.text)
             else:
                 self._set_state(HudState.IDLE, "Ready, Sir.")
         else:
+            self.dashboard.discard_streaming_message()
             err = response.error or "Unknown AI error."
             self.dashboard.append_message("assistant", err, "error")
             self._set_state(HudState.ALERT, err)
@@ -998,7 +1019,12 @@ def main() -> int:
 
     QLocalServer.removeServer(SINGLE_INSTANCE_KEY)
     server = QLocalServer()
-    server.listen(SINGLE_INSTANCE_KEY)
+    if not server.listen(SINGLE_INSTANCE_KEY):
+        logging.getLogger("black_dranzer").warning(
+            "Single-instance server failed to listen on '%s': %s",
+            SINGLE_INSTANCE_KEY,
+            server.errorString(),
+        )
 
     controller = BlackDranzerApp(qt_app, config)
 
